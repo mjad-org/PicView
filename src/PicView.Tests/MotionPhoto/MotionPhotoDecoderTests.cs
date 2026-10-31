@@ -10,36 +10,11 @@ namespace PicView.Tests.MotionPhoto;
 /// </summary>
 public class MotionPhotoDecoderTests
 {
-    private static string NativeLibraryPath
-    {
-        get
-        {
-            var ridPath = Path.Combine(AppContext.BaseDirectory, "plugins", "ffmpeg", "win-x64", "picview-ffmpeg.dll");
-            if (File.Exists(ridPath))
-            {
-                return ridPath;
-            }
+    private static string NativeLibraryPath => MotionPhotoFixtures.NativeLibraryPath;
 
-            var directPath = Path.Combine(AppContext.BaseDirectory, "plugins", "ffmpeg", "picview-ffmpeg.dll");
-            if (File.Exists(directPath))
-            {
-                return directPath;
-            }
+    private static string SampleVideoPath => MotionPhotoFixtures.SampleVideoPath;
 
-            return ridPath;
-        }
-    }
-
-    private static string SampleVideoPath => Path.Combine(
-        AppContext.BaseDirectory, "MotionPhoto", "Samples", "sample_h264.mp4");
-
-    private static void SkipUnlessNativeAvailable()
-    {
-        if (!File.Exists(NativeLibraryPath))
-        {
-            Assert.Skip("picview-ffmpeg native library not built; run Build\\Build-FFmpegNative.ps1");
-        }
-    }
+    private static void SkipUnlessNativeAvailable() => MotionPhotoFixtures.SkipUnlessNativeAvailable();
 
     [Fact]
     public void FFmpegService_TryInitialize_WhenLibraryPresent_ReturnsTrue()

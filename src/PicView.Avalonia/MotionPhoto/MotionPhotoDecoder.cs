@@ -1,5 +1,4 @@
 using System.Collections.Concurrent;
-using System.Diagnostics;
 using System.Runtime.InteropServices;
 using PicView.Core.DebugTools;
 
@@ -12,6 +11,14 @@ namespace PicView.Avalonia.MotionPhoto;
 /// <see cref="FrameReady"/>. The consumer copies the frame (typically into a
 /// WriteableBitmap on the UI thread) and then returns the buffer with
 /// <see cref="ReleaseBuffer"/>.
+/// <para>
+/// Playback is controllable at runtime: <see cref="PlaybackSpeed"/> changes the pacing
+/// rate, <see cref="Loop"/> restarts the clip when it ends, and <see cref="SeekTo"/>
+/// jumps to a position. Seeking and looping both replay the container from its start,
+/// because the native wrapper only exposes sequential decoding, and the clip is then
+/// fast-forwarded (decoded without pacing) to the requested time. Motion photo clips are
+/// a few seconds long, so that costs a few milliseconds.
+/// </para>
 /// <para>
 /// Lifetime rules: <see cref="FrameReady"/> fires on the worker thread. Disposal must
 /// happen on the thread that consumes the frames, which guarantees no frame copy can
@@ -30,19 +37,26 @@ public sealed class MotionPhotoDecoder : IDisposable
     private static readonly FFmpegService.PvReadCallback ReadCallback = OnNativeRead;
     private static readonly FFmpegService.PvSeekCallback SeekCallback = OnNativeSeek;
 
+    /// <summary>Seek request meaning "no seek pending".</summary>
+    private const long NoSeek = -1;
+
     private readonly Stream _stream;
     private GCHandle _callbackHandle;
     private readonly ConcurrentQueue<int> _freeBuffers = new();
     private readonly ManualResetEventSlim _resumeEvent = new(true);
-    private readonly Stopwatch _clock = new();
+    private readonly MotionPhotoPlaybackClock _clock = new();
 
     private IntPtr _session;
     private IntPtr[] _frameBuffers = [];
     private readonly int _frameBufferSize;
     private Thread? _worker;
     private double _startPts = double.NaN;
-    private double _pausedAt;
-    private double _pausedTotal;
+    private long _positionMillis;
+    private long _requestedSeekMillis = NoSeek;
+    private int _speedPercent = 100;
+    private int _appliedSpeedPercent = 100;
+    private int _framesInLoop;
+    private volatile bool _loop;
     private volatile bool _stopRequested;
     private volatile bool _isPaused;
     private bool _disposed;
@@ -55,6 +69,33 @@ public sealed class MotionPhotoDecoder : IDisposable
     public bool IsPaused => _isPaused;
 
     /// <summary>
+    /// Length of the clip in seconds, or 0 when the container does not declare one
+    /// (seeking is then unavailable to callers).
+    /// </summary>
+    public double Duration { get; private set; }
+
+    /// <summary>Position of the most recently shown frame, in seconds from the start.</summary>
+    public double Position => Volatile.Read(ref _positionMillis) / 1000.0;
+
+    /// <summary>
+    /// Playback rate, clamped to <see cref="MotionPhotoPlaybackClock.MinimumSpeed"/>..
+    /// <see cref="MotionPhotoPlaybackClock.MaximumSpeed"/>. Changing it does not move the
+    /// playhead; it only changes how fast the remaining frames are presented.
+    /// </summary>
+    public double PlaybackSpeed
+    {
+        get => Volatile.Read(ref _speedPercent) / 100.0;
+        set => Volatile.Write(ref _speedPercent, (int)Math.Round(MotionPhotoPlaybackClock.Clamp(value) * 100));
+    }
+
+    /// <summary>Whether playback restarts from the beginning when the clip ends.</summary>
+    public bool Loop
+    {
+        get => _loop;
+        set => _loop = value;
+    }
+
+    /// <summary>
     /// Raised on the worker thread when a frame is ready for display:
     /// (buffer index, pointer to BGRA32 data, byte count, frame width, frame height).
     /// The dimensions are the frame's actual dimensions, which may differ from
@@ -65,6 +106,12 @@ public sealed class MotionPhotoDecoder : IDisposable
 
     /// <summary>Raised on the worker thread when the end of the video is reached.</summary>
     public event EventHandler? Ended;
+
+    /// <summary>
+    /// Raised on the worker thread when looping restarted the clip, so callers can reset
+    /// their position display.
+    /// </summary>
+    public event EventHandler? Looped;
 
     /// <summary>Raised on the worker thread when decoding fails irrecoverably.</summary>
     public event EventHandler? Failed;
@@ -105,6 +152,7 @@ public sealed class MotionPhotoDecoder : IDisposable
 
         Width = info.Width;
         Height = info.Height;
+        Duration = info.DurationSec > 0 ? info.DurationSec : 0;
         _frameBufferSize = Width * Height * 4;
         _frameBuffers = new IntPtr[FrameBufferCount + 1];
         for (var i = 0; i < _frameBuffers.Length; i++)
@@ -136,7 +184,6 @@ public sealed class MotionPhotoDecoder : IDisposable
             return;
         }
 
-        _pausedAt = _clock.Elapsed.TotalSeconds;
         _isPaused = true;
         _resumeEvent.Reset();
     }
@@ -148,9 +195,31 @@ public sealed class MotionPhotoDecoder : IDisposable
             return;
         }
 
-        _pausedTotal += _clock.Elapsed.TotalSeconds - _pausedAt;
         _isPaused = false;
         _resumeEvent.Set();
+    }
+
+    /// <summary>
+    /// Jumps playback to <paramref name="seconds"/> from the start of the clip, clamped to
+    /// its duration. The worker replays the container from the beginning and fast-forwards
+    /// to the target, then shows that frame and continues at the current speed. Seeking
+    /// resumes a paused session, so scrubbing always lands on a picture.
+    /// </summary>
+    public void SeekTo(double seconds)
+    {
+        if (_disposed || _worker is null)
+        {
+            return;
+        }
+
+        var target = Math.Max(0, seconds);
+        if (Duration > 0)
+        {
+            target = Math.Min(target, Duration);
+        }
+
+        Volatile.Write(ref _requestedSeekMillis, (long)Math.Round(target * 1000));
+        Resume();
     }
 
     /// <summary>Returns a display buffer to the rotation after its frame has been copied.</summary>
@@ -168,10 +237,27 @@ public sealed class MotionPhotoDecoder : IDisposable
         {
             while (!_stopRequested)
             {
+                var seekMillis = Volatile.Read(ref _requestedSeekMillis);
+                if (seekMillis != NoSeek)
+                {
+                    Volatile.Write(ref _requestedSeekMillis, NoSeek);
+                    // A newer request supersedes this one; the outer loop picks it up.
+                    SeekToMillis(seekMillis);
+                    continue;
+                }
+
                 if (_isPaused)
                 {
+                    _clock.Pause();
                     _resumeEvent.Wait();
+                    _clock.Resume();
                     continue;
+                }
+
+                if (_appliedSpeedPercent != Volatile.Read(ref _speedPercent))
+                {
+                    _appliedSpeedPercent = Volatile.Read(ref _speedPercent);
+                    _clock.SetSpeed(_appliedSpeedPercent / 100.0);
                 }
 
                 if (!_freeBuffers.TryDequeue(out var index))
@@ -191,6 +277,11 @@ public sealed class MotionPhotoDecoder : IDisposable
 
                     if (written is 0)
                     {
+                        if (TryRestartForLoop())
+                        {
+                            continue;
+                        }
+
                         Ended?.Invoke(this, EventArgs.Empty);
                     }
                     else
@@ -204,6 +295,11 @@ public sealed class MotionPhotoDecoder : IDisposable
                 WaitForPresentationTime(pts);
                 if (_stopRequested)
                 {
+                    if (index != OverflowBufferIndex)
+                    {
+                        _freeBuffers.Enqueue(index);
+                    }
+
                     break;
                 }
 
@@ -212,6 +308,8 @@ public sealed class MotionPhotoDecoder : IDisposable
                     continue;
                 }
 
+                _framesInLoop++;
+                Volatile.Write(ref _positionMillis, (long)Math.Round(pts * 1000));
                 FrameReady?.Invoke(index, _frameBuffers[index], written, frameWidth, frameHeight);
             }
         }
@@ -231,6 +329,142 @@ public sealed class MotionPhotoDecoder : IDisposable
     }
 
     /// <summary>
+    /// Restarts the clip for looping. Returns false when looping is off, when the caller
+    /// asked to stop, or when the container could not be reopened - in which case the
+    /// caller falls back to reporting the end of playback.
+    /// <para>
+    /// A loop that decoded no frames at all is not restarted again: a clip whose first
+    /// pass produced nothing would otherwise be replayed forever without ever showing
+    /// anything.
+    /// </para>
+    /// </summary>
+    private bool TryRestartForLoop()
+    {
+        if (!_loop || _stopRequested || _framesInLoop is 0)
+        {
+            return false;
+        }
+
+        if (!ReopenSession())
+        {
+            return false;
+        }
+
+        _framesInLoop = 0;
+        Volatile.Write(ref _positionMillis, 0);
+        Looped?.Invoke(this, EventArgs.Empty);
+        return true;
+    }
+
+    /// <summary>
+    /// Replays the container from its beginning and decodes forward without pacing until
+    /// a frame at or past <paramref name="targetMillis"/> is shown, so the surface lands on
+    /// the scrubbed position immediately.
+    /// </summary>
+    private void SeekToMillis(long targetMillis)
+    {
+        if (!ReopenSession())
+        {
+            Failed?.Invoke(this, EventArgs.Empty);
+            _stopRequested = true;
+            return;
+        }
+
+        while (!_stopRequested)
+        {
+            // A newer scrub position or a pause abandons this seek; the outer loop
+            // re-enters with the latest state.
+            if (Volatile.Read(ref _requestedSeekMillis) != NoSeek || _isPaused)
+            {
+                return;
+            }
+
+            var index = _freeBuffers.TryDequeue(out var free) ? free : OverflowBufferIndex;
+            var written = FFmpegService.PvDecodeNext(_session, _frameBuffers[index], _frameBufferSize, out var pts, out var frameWidth, out var frameHeight);
+            if (written <= 0)
+            {
+                if (index != OverflowBufferIndex)
+                {
+                    _freeBuffers.Enqueue(index);
+                }
+
+                // Past the end of the clip: the last shown frame stays on screen and the
+                // next decode reports the end of playback (or loops).
+                return;
+            }
+
+            if (pts * 1000 >= targetMillis)
+            {
+                _startPts = pts;
+                _clock.Start(Volatile.Read(ref _speedPercent) / 100.0);
+                _appliedSpeedPercent = Volatile.Read(ref _speedPercent);
+                _framesInLoop++;
+                Volatile.Write(ref _positionMillis, (long)Math.Round(pts * 1000));
+                if (index != OverflowBufferIndex)
+                {
+                    FrameReady?.Invoke(index, _frameBuffers[index], written, frameWidth, frameHeight);
+                }
+
+                return;
+            }
+
+            if (index != OverflowBufferIndex)
+            {
+                _freeBuffers.Enqueue(index);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Reopens the native session from the start of the stream, which is how the wrapper
+    /// rewinds (it exposes sequential decoding only). The decoded geometry is unchanged,
+    /// so the display buffers are reused.
+    /// </summary>
+    private bool ReopenSession()
+    {
+        if (_session != IntPtr.Zero)
+        {
+            FFmpegService.PvClose(_session);
+            _session = IntPtr.Zero;
+        }
+
+        _startPts = double.NaN;
+        if (!_stream.CanSeek)
+        {
+            return false;
+        }
+
+        try
+        {
+            _stream.Seek(0, SeekOrigin.Begin);
+        }
+        catch (Exception e)
+        {
+            DebugHelper.LogDebug(nameof(MotionPhotoDecoder), nameof(ReopenSession), e);
+            return false;
+        }
+
+        var opaque = GCHandle.ToIntPtr(_callbackHandle);
+        _session = FFmpegService.PvOpen(opaque, ReadCallback, SeekCallback, out var info);
+        if (_session == IntPtr.Zero)
+        {
+            return false;
+        }
+
+        if (info.Width * info.Height * 4 > _frameBufferSize)
+        {
+            return false;
+        }
+
+        if (info.DurationSec > 0)
+        {
+            Duration = info.DurationSec;
+        }
+
+        return true;
+    }
+
+    /// <summary>
     /// Blocks until the frame's presentation time relative to the first frame.
     /// Pausing freezes the clock; stopping aborts the wait.
     /// </summary>
@@ -239,7 +473,7 @@ public sealed class MotionPhotoDecoder : IDisposable
         if (double.IsNaN(_startPts))
         {
             _startPts = pts;
-            _clock.Restart();
+            _clock.Start(Volatile.Read(ref _speedPercent) / 100.0);
             return;
         }
 
@@ -248,11 +482,13 @@ public sealed class MotionPhotoDecoder : IDisposable
         {
             if (_isPaused)
             {
+                _clock.Pause();
                 _resumeEvent.Wait();
+                _clock.Resume();
                 continue;
             }
 
-            var remaining = deadline - (_clock.Elapsed.TotalSeconds - _pausedTotal);
+            var remaining = deadline - _clock.Elapsed;
             switch (remaining)
             {
                 case <= 0:

@@ -49,6 +49,28 @@
         </None>
     </ItemGroup>
 
+    <!-- macOS/Linux hosts: the library is built per target by Build/ffmpeg/build-target.sh -->
+    <ItemGroup Condition="$([MSBuild]::IsOSPlatform('OSX')) and Exists('$(MSBuildThisFileDirectory)../../Build/ffmpeg-native/osx-arm64/libpicviewffmpeg.dylib')">
+        <None Include="../../Build/ffmpeg-native/osx-arm64/libpicviewffmpeg.dylib">
+            <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+            <Link>plugins/ffmpeg/osx-arm64/libpicviewffmpeg.dylib</Link>
+        </None>
+    </ItemGroup>
+
+    <ItemGroup Condition="$([MSBuild]::IsOSPlatform('OSX')) and Exists('$(MSBuildThisFileDirectory)../../Build/ffmpeg-native/osx-x64/libpicviewffmpeg.dylib')">
+        <None Include="../../Build/ffmpeg-native/osx-x64/libpicviewffmpeg.dylib">
+            <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+            <Link>plugins/ffmpeg/osx-x64/libpicviewffmpeg.dylib</Link>
+        </None>
+    </ItemGroup>
+
+    <ItemGroup Condition="$([MSBuild]::IsOSPlatform('Linux')) and Exists('$(MSBuildThisFileDirectory)../../Build/ffmpeg-native/linux-x64/libpicviewffmpeg.so')">
+        <None Include="../../Build/ffmpeg-native/linux-x64/libpicviewffmpeg.so">
+            <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+            <Link>plugins/ffmpeg/linux-x64/libpicviewffmpeg.so</Link>
+        </None>
+    </ItemGroup>
+
     <ItemGroup>
         <None Include="MotionPhoto\Samples\sample_h264.mp4">
             <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>

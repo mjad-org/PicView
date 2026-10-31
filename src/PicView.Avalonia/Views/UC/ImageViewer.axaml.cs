@@ -127,6 +127,10 @@ public partial class ImageViewer : UserControl, IDisposable, INavigableContent
         {
             MotionPhotoView.Stop();
         }
+
+        // The transport bar follows whichever clip is playing; attaching after the other
+        // clip was stopped means its stop event cannot hide the bar that just appeared.
+        MotionPhotoControls.Attach(sender as MotionPhotoView);
     }
 
     private void OnMotionPhotoPlaybackStopped(object? sender, EventArgs e)
@@ -143,6 +147,7 @@ public partial class ImageViewer : UserControl, IDisposable, INavigableContent
         }
 
         ZoomPanControl.IsEnabled = !MotionPhotoView.IsPlaying && !SecondaryMotionPhotoView.IsPlaying;
+        MotionPhotoControls.Detach();
     }
 
     private void OnMotionPhotoFirstFrameShown(object? sender, EventArgs e)
@@ -458,6 +463,7 @@ public partial class ImageViewer : UserControl, IDisposable, INavigableContent
         MotionPhotoView.PlaybackStarted -= OnMotionPhotoPlaybackStarted;
         MotionPhotoView.PlaybackStopped -= OnMotionPhotoPlaybackStopped;
         MotionPhotoView.FirstFrameShown -= OnMotionPhotoFirstFrameShown;
+        MotionPhotoControls.Detach();
         MotionPhotoView.Dispose();
         SecondaryMotionPhotoView.PlaybackStarted -= OnMotionPhotoPlaybackStarted;
         SecondaryMotionPhotoView.PlaybackStopped -= OnMotionPhotoPlaybackStopped;

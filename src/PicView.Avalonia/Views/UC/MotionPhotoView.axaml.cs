@@ -51,12 +51,20 @@ public partial class MotionPhotoView : UserControl, IDisposable
     private bool _isSessionBusy;
     private bool _firstFrameShownInSession;
     private bool _isDisposed;
+    private double _playbackSpeed = 1.0;
+    private bool _isLoopEnabled;
 
     /// <summary>Raised on the UI thread when video playback starts (zoom/pan should be locked).</summary>
     public event EventHandler? PlaybackStarted;
 
     /// <summary>Raised on the UI thread when video playback stops (zoom/pan can be unlocked).</summary>
     public event EventHandler? PlaybackStopped;
+
+    /// <summary>
+    /// Raised on the UI thread when playback switches between playing and paused, so a
+    /// transport bar can update its play/pause button.
+    /// </summary>
+    public event EventHandler? PlaybackStateChanged;
 
     /// <summary>
     /// Raised on the UI thread when the first video frame is shown for a playback
@@ -66,6 +74,67 @@ public partial class MotionPhotoView : UserControl, IDisposable
 
     /// <summary>Whether video is currently playing or paused.</summary>
     public bool IsPlaying { get; private set; }
+
+    /// <summary>Whether playback is currently frozen on a frame by the user.</summary>
+    public bool IsPaused => _decoder?.IsPaused ?? false;
+
+    /// <summary>Length of the current clip in seconds, or 0 when it is not playing or unknown.</summary>
+    public double Duration => _decoder?.Duration ?? 0;
+
+    /// <summary>Position of the currently shown frame in seconds from the start of the clip.</summary>
+    public double Position => _decoder?.Position ?? 0;
+
+    /// <summary>
+    /// Playback rate for the current and following clips. Motion photo clips carry no
+    /// audio, so changing the rate only changes how fast the frames go by.
+    /// </summary>
+    public double PlaybackSpeed
+    {
+        get => _playbackSpeed;
+        set
+        {
+            _playbackSpeed = MotionPhotoPlaybackClock.Clamp(value);
+            if (_decoder is not null)
+            {
+                _decoder.PlaybackSpeed = _playbackSpeed;
+            }
+        }
+    }
+
+    /// <summary>Whether playback restarts when the clip ends instead of returning to the cover.</summary>
+    public bool IsLoopEnabled
+    {
+        get => _isLoopEnabled;
+        set
+        {
+            _isLoopEnabled = value;
+            if (_decoder is not null)
+            {
+                _decoder.Loop = value;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Jumps playback to <paramref name="seconds"/> from the start of the clip. Starting a
+    /// playback session at that position when nothing is playing yet means a seek from the
+    /// cover image works the same as a seek during playback.
+    /// </summary>
+    public void SeekTo(double seconds)
+    {
+        if (_decoder is not null)
+        {
+            _decoder.SeekTo(seconds);
+            return;
+        }
+
+        if (!IsVisible || _isSessionBusy)
+        {
+            return;
+        }
+
+        _ = PlayAsync(seconds);
+    }
 
     /// <summary>Whether the current image is a playable motion photo (badge or video is shown).</summary>
     public bool IsMotionPhotoActive => IsVisible;
@@ -204,6 +273,7 @@ public partial class MotionPhotoView : UserControl, IDisposable
                 _decoder.Pause();
             }
 
+            PlaybackStateChanged?.Invoke(this, EventArgs.Empty);
             return;
         }
 
@@ -231,9 +301,10 @@ public partial class MotionPhotoView : UserControl, IDisposable
 
     /// <summary>
     /// Starts motion photo playback: extracts the video on demand, decodes it with the
-    /// bundled FFmpeg and presents the frames once.
+    /// bundled FFmpeg and presents the frames once. Pass <paramref name="startSeconds"/>
+    /// to begin at a specific position instead of at the start of the clip.
     /// </summary>
-    public async Task PlayAsync()
+    public async Task PlayAsync(double startSeconds = 0)
     {
         if (_isSessionBusy || IsPlaying || _isDisposed)
         {
@@ -287,16 +358,26 @@ public partial class MotionPhotoView : UserControl, IDisposable
             }
 
             _firstFrameShownInSession = false;
+            _decoder.Loop = _isLoopEnabled;
+            _decoder.PlaybackSpeed = _playbackSpeed;
             _decoder.FrameReady += OnFrameReady;
             _decoder.Ended += OnPlaybackEnded;
             _decoder.Failed += OnPlaybackEnded;
             _decoder.Play();
+
+            // A seek before the first frame is a start position: the worker fast-forwards
+            // from the beginning of the clip instead of presenting frame zero first.
+            if (startSeconds > 0)
+            {
+                _decoder.SeekTo(startSeconds);
+            }
 
             // The surface stays hidden until the first decoded frame arrives, so the
             // still image remains untouched while decoding starts up (no visual pop).
             PlayBadge.IsVisible = false;
             IsPlaying = true;
             PlaybackStarted?.Invoke(this, EventArgs.Empty);
+            PlaybackStateChanged?.Invoke(this, EventArgs.Empty);
         }
         catch (Exception e)
         {

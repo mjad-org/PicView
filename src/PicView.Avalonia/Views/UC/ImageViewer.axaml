@@ -89,5 +89,15 @@
             flipping or zooming.
         -->
         <Panel x:Name="MotionPhotoBadgeHost" ZIndex="2" />
+        <!--
+            Transport controls for motion photo playback. Also outside MainTransform,
+            so the slider and buttons stay upright while the image is rotated or zoomed.
+        -->
+        <uc:MotionPhotoControls
+            x:Name="MotionPhotoControls"
+            Margin="0,0,0,14"
+            HorizontalAlignment="Center"
+            VerticalAlignment="Bottom"
+            ZIndex="3" />
     </Panel>
 </UserControl>

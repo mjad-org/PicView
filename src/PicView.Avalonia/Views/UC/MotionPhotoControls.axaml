@@ -1,0 +1,167 @@
+<UserControl
+    x:Class="PicView.Avalonia.Views.UC.MotionPhotoControls"
+    xmlns="https://github.com/avaloniaui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    IsVisible="False">
+
+    <!--
+        Transport controls for motion photo playback: scrub slider, play/pause, playback
+        speed and a repeat toggle. Lives outside the transformed image container (like the
+        motion photo badge), so it stays upright while the image is rotated or zoomed.
+    -->
+    <UserControl.Resources>
+        <StreamGeometry x:Key="MotionPlayGeometry">M8,5 L19,12 L8,19 Z</StreamGeometry>
+        <StreamGeometry x:Key="MotionPauseGeometry">M7,5 H10 V19 H7 Z M13.5,5 H16.5 V19 H13.5 Z</StreamGeometry>
+    </UserControl.Resources>
+
+    <UserControl.Styles>
+        <Style Selector="Button.motionTransport">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderBrush" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="4" />
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="IsTabStop" Value="False" />
+            <Setter Property="Foreground" Value="{DynamicResource MainTextColor}" />
+            <Setter Property="Height" Value="26" />
+        </Style>
+
+        <Style Selector="Button.motionTransport:pointerover">
+            <Setter Property="Background" Value="{DynamicResource AccentColor}" />
+            <Setter Property="Foreground" Value="{StaticResource SecondaryTextColor}" />
+        </Style>
+
+        <Style Selector="Button.motionSpeed">
+            <Setter Property="MinWidth" Value="34" />
+            <Setter Property="Padding" Value="4,0" />
+            <Setter Property="Opacity" Value="0.65" />
+            <Setter Property="FontSize" Value="11" />
+        </Style>
+
+        <Style Selector="Button.motionSpeed.active">
+            <Setter Property="Opacity" Value="1" />
+            <Setter Property="Background" Value="{DynamicResource AccentColor}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource AccentColor}" />
+            <Setter Property="Foreground" Value="{StaticResource SecondaryTextColor}" />
+        </Style>
+
+        <Style Selector="Button.motionLoop">
+            <Setter Property="Width" Value="30" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="Opacity" Value="0.6" />
+        </Style>
+
+        <!-- The accent ring is the on/off cue for repeat, so it stays legible in both themes -->
+        <Style Selector="Button.motionLoop.active">
+            <Setter Property="Opacity" Value="1" />
+            <Setter Property="BorderBrush" Value="{DynamicResource AccentColor}" />
+            <Setter Property="Background" Value="{DynamicResource AccentColor}" />
+        </Style>
+
+        <Style Selector="TextBlock.motionTime">
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="FontSize" Value="11" />
+            <Setter Property="MinWidth" Value="32" />
+            <Setter Property="Foreground" Value="{DynamicResource MainTextColor}" />
+        </Style>
+    </UserControl.Styles>
+
+    <Border
+        Padding="7,4"
+        Background="{DynamicResource HoverBarBackgroundColor}"
+        BorderBrush="{DynamicResource HoverBarBorderColor}"
+        BorderThickness="1"
+        CornerRadius="6">
+        <StackPanel
+            VerticalAlignment="Center"
+            Orientation="Horizontal"
+            Spacing="7">
+
+            <Button
+                x:Name="PlayPauseButton"
+                Width="30"
+                Classes="motionTransport">
+                <Grid Width="11" Height="13">
+                    <Path
+                        x:Name="PauseIcon"
+                        Data="{StaticResource MotionPauseGeometry}"
+                        Fill="{Binding $parent[Button].Foreground}"
+                        Stretch="Uniform" />
+                    <Path
+                        x:Name="PlayIcon"
+                        Data="{StaticResource MotionPlayGeometry}"
+                        Fill="{Binding $parent[Button].Foreground}"
+                        IsVisible="False"
+                        Stretch="Uniform" />
+                </Grid>
+            </Button>
+
+            <TextBlock
+                x:Name="PositionText"
+                Classes="motionTime"
+                Text="0:00"
+                TextAlignment="Right" />
+
+            <Slider
+                x:Name="PositionSlider"
+                Width="190"
+                VerticalAlignment="Center"
+                IsEnabled="False"
+                Maximum="1"
+                Minimum="0"
+                SmallChange="0.05"
+                Value="0" />
+
+            <TextBlock
+                x:Name="DurationText"
+                Classes="motionTime"
+                Text="0:00" />
+
+            <Rectangle
+                Width="1"
+                Height="16"
+                VerticalAlignment="Center"
+                Fill="{DynamicResource HoverBarBorderColor}" />
+
+            <!--  Playback speed choices  -->
+            <Button
+                x:Name="Speed025Button"
+                Classes="motionTransport motionSpeed"
+                Content="0.25×"
+                Tag="0.25" />
+            <Button
+                x:Name="Speed05Button"
+                Classes="motionTransport motionSpeed"
+                Content="0.5×"
+                Tag="0.5" />
+            <Button
+                x:Name="Speed10Button"
+                Classes="motionTransport motionSpeed"
+                Content="1×"
+                Tag="1" />
+            <Button
+                x:Name="Speed15Button"
+                Classes="motionTransport motionSpeed"
+                Content="1.5×"
+                Tag="1.5" />
+
+            <Rectangle
+                Width="1"
+                Height="16"
+                VerticalAlignment="Center"
+                Fill="{DynamicResource HoverBarBorderColor}" />
+
+            <!--  Repeat / loop toggle  -->
+            <Button
+                x:Name="LoopButton"
+                Classes="motionTransport motionLoop">
+                <Image
+                    Width="16"
+                    Height="16"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Center"
+                    Source="{StaticResource RepeatImage}" />
+            </Button>
+        </StackPanel>
+    </Border>
+</UserControl>

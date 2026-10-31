@@ -1,10 +1,47 @@
 using System.IO.Compression;
+using System.Runtime.InteropServices;
 using System.Text;
 
 namespace PicView.Tests.MotionPhoto;
 
 internal static class MotionPhotoFixtures
 {
+    /// <summary>Small committed H.264 sample used by the decoder integration tests.</summary>
+    public static string SampleVideoPath => Path.Combine(
+        AppContext.BaseDirectory, "MotionPhoto", "Samples", "sample_h264.mp4");
+
+    /// <summary>
+    /// Where the bundled native decoder is expected, following the same runtime-identifier
+    /// layout the application deploys it to (plugins/ffmpeg/&lt;rid&gt;/&lt;library&gt;).
+    /// </summary>
+    public static string NativeLibraryPath
+    {
+        get
+        {
+            var architecture = RuntimeInformation.ProcessArchitecture is Architecture.Arm64 ? "arm64" : "x64";
+            if (OperatingSystem.IsWindows())
+            {
+                return Path.Combine(AppContext.BaseDirectory, "plugins", "ffmpeg", $"win-{architecture}", "picview-ffmpeg.dll");
+            }
+
+            return OperatingSystem.IsMacOS()
+                ? Path.Combine(AppContext.BaseDirectory, "plugins", "ffmpeg", $"osx-{architecture}", "libpicviewffmpeg.dylib")
+                : Path.Combine(AppContext.BaseDirectory, "plugins", "ffmpeg", $"linux-{architecture}", "libpicviewffmpeg.so");
+        }
+    }
+
+    /// <summary>
+    /// Skips the calling test when the native decoder has not been built, because motion
+    /// photo playback degrades to the still image without it.
+    /// </summary>
+    public static void SkipUnlessNativeAvailable()
+    {
+        if (!File.Exists(NativeLibraryPath))
+        {
+            Assert.Skip($"picview-ffmpeg native library not built ({NativeLibraryPath}); run Build/Build-FFmpegNative.ps1");
+        }
+    }
+
     public static string CreateTempDirectory()
     {
         var path = Path.Combine(Path.GetTempPath(), "picview-motionphoto-tests", Path.GetRandomFileName());

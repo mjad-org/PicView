@@ -170,6 +170,21 @@ internal static class MotionPhotoFixtures
         return new FileInfo(path);
     }
 
+    /// <summary>
+    /// Creates a .livp (zip) container that holds only a still image, the shape Apple exports
+    /// when the live part was stripped.
+    /// </summary>
+    public static FileInfo CreateLivpImageOnly(string directory, string fileName, byte[] imageBytes)
+    {
+        var path = Path.Combine(directory, fileName);
+        using var stream = new FileStream(path, FileMode.Create, FileAccess.Write);
+        using var zip = new ZipArchive(stream, ZipArchiveMode.Create);
+        var entry = zip.CreateEntry("IMG_0002.heic");
+        using var entryStream = entry.Open();
+        entryStream.Write(imageBytes);
+        return new FileInfo(path);
+    }
+
     /// <summary>Creates a .livp (zip) container with the given image and video entries.</summary>
     public static FileInfo CreateLivp(string directory, string fileName, byte[] imageBytes, byte[] videoBytes)
     {

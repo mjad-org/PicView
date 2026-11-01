@@ -67,6 +67,14 @@ public partial class MotionPhotoView : UserControl, IDisposable
     public event EventHandler? PlaybackStateChanged;
 
     /// <summary>
+    /// Raised on the UI thread when playback was requested but cannot start, because the
+    /// embedded video could not be read or no decoder is available. The badge stays visible:
+    /// the file <em>is</em> a motion photo, and taking the affordance away made a failed
+    /// start look like the photo reacting and then doing nothing.
+    /// </summary>
+    public event EventHandler? PlaybackUnavailable;
+
+    /// <summary>
     /// Raised on the UI thread when the first video frame is shown for a playback
     /// session, so the underlying still image can be hidden while the video covers it.
     /// </summary>
@@ -319,8 +327,7 @@ public partial class MotionPhotoView : UserControl, IDisposable
 
         if (!FFmpegService.TryInitialize())
         {
-            IsVisible = false;
-            PlayBadge.IsVisible = false;
+            ReportPlaybackUnavailable();
             return;
         }
 
@@ -340,9 +347,9 @@ public partial class MotionPhotoView : UserControl, IDisposable
         if (stream is null)
         {
             _isSessionBusy = false;
-            // Extraction failed: degrade to the still image
-            IsVisible = false;
-            PlayBadge.IsVisible = false;
+            // Nothing playable in this file; stay on the still image but keep the badge,
+            // so a retry is possible and the photo does not appear to swallow the click
+            ReportPlaybackUnavailable();
             return;
         }
 
@@ -352,8 +359,11 @@ public partial class MotionPhotoView : UserControl, IDisposable
             _decoder = MotionPhotoDecoder.Create(stream);
             if (_decoder is null)
             {
+                // The bytes are there but no video could be opened from them (unsupported
+                // codec, or a vendor layout the demuxer rejects)
                 CleanupSession();
                 _isSessionBusy = false;
+                ReportPlaybackUnavailable();
                 return;
             }
 
@@ -383,8 +393,7 @@ public partial class MotionPhotoView : UserControl, IDisposable
         {
             DebugHelper.LogDebug(nameof(MotionPhotoView), nameof(PlayAsync), e);
             CleanupSession();
-            IsVisible = false;
-            PlayBadge.IsVisible = false;
+            ReportPlaybackUnavailable();
         }
         finally
         {
@@ -448,6 +457,17 @@ public partial class MotionPhotoView : UserControl, IDisposable
                 decoder.ReleaseBuffer(index);
             }
         });
+
+    /// <summary>
+    /// Leaves the still image and its badge in place and tells the host that nothing could
+    /// be played, so a failed start is never mistaken for a working (but silent) click.
+    /// </summary>
+    private void ReportPlaybackUnavailable()
+    {
+        PlayBadge.IsVisible = true;
+        IsPlaying = false;
+        PlaybackUnavailable?.Invoke(this, EventArgs.Empty);
+    }
 
     private void FreezeBackToCover()
     {

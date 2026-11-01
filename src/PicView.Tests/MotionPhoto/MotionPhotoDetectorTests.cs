@@ -105,15 +105,34 @@ public class MotionPhotoDetectorTests : IDisposable
     }
 
     [Fact]
-    public void TryDetect_LivpExtension_ReturnsLivpContainer()
+    public void TryDetect_LivpWithVideoEntry_ReturnsLivpContainer()
     {
-        var path = Path.Combine(_tempDirectory, "IMG_0001.livp");
-        File.WriteAllBytes(path, [1, 2, 3, 4]);
+        var livp = MotionPhotoFixtures.CreateLivp(_tempDirectory, "IMG_0001.livp", [1, 2, 3], MotionPhotoFixtures.BuildMp4Head());
 
-        var result = MotionPhotoDetector.TryDetect(new FileInfo(path), null);
+        var result = MotionPhotoDetector.TryDetect(livp, null);
 
         Assert.NotNull(result);
         Assert.Equal(MotionPhotoSource.LivpContainer, result.Source);
+    }
+
+    [Fact]
+    public void TryDetect_LivpWithoutVideoEntry_ReturnsNull()
+    {
+        // Image-only containers exist in the wild; offering playback for one shows a badge
+        // that can never do anything
+        var livp = MotionPhotoFixtures.CreateLivpImageOnly(_tempDirectory, "IMG_0002.livp", [1, 2, 3]);
+
+        Assert.Null(MotionPhotoDetector.TryDetect(livp, null));
+        Assert.False(MotionPhotoDetector.HasLivpVideoEntry(livp));
+    }
+
+    [Fact]
+    public void TryDetect_LivpThatIsNotAnArchive_ReturnsNull()
+    {
+        var path = Path.Combine(_tempDirectory, "IMG_0003.livp");
+        File.WriteAllBytes(path, [1, 2, 3, 4]);
+
+        Assert.Null(MotionPhotoDetector.TryDetect(new FileInfo(path), null));
     }
 
     [Fact]

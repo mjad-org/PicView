@@ -14,6 +14,7 @@ using PicView.Avalonia.Input;
 using PicView.Avalonia.UI;
 using PicView.Core.DebugTools;
 using PicView.Core.Extensions;
+using PicView.Core.Localization;
 using PicView.Core.ViewModels;
 using R3;
 
@@ -109,9 +110,11 @@ public partial class ImageViewer : UserControl, IDisposable, INavigableContent
         MotionPhotoView.PlaybackStarted += OnMotionPhotoPlaybackStarted;
         MotionPhotoView.PlaybackStopped += OnMotionPhotoPlaybackStopped;
         MotionPhotoView.FirstFrameShown += OnMotionPhotoFirstFrameShown;
+        MotionPhotoView.PlaybackUnavailable += OnMotionPhotoPlaybackUnavailable;
         SecondaryMotionPhotoView.PlaybackStarted += OnMotionPhotoPlaybackStarted;
         SecondaryMotionPhotoView.PlaybackStopped += OnMotionPhotoPlaybackStopped;
         SecondaryMotionPhotoView.FirstFrameShown += OnMotionPhotoFirstFrameShown;
+        SecondaryMotionPhotoView.PlaybackUnavailable += OnMotionPhotoPlaybackUnavailable;
     }
 
     private void OnMotionPhotoPlaybackStarted(object? sender, EventArgs e)
@@ -131,6 +134,19 @@ public partial class ImageViewer : UserControl, IDisposable, INavigableContent
         // The transport bar follows whichever clip is playing; attaching after the other
         // clip was stopped means its stop event cannot hide the bar that just appeared.
         MotionPhotoControls.Attach(sender as MotionPhotoView);
+    }
+
+    /// <summary>
+    /// A motion photo was recognised but its video could not be played. The badge stays put;
+    /// say so instead of leaving the click unanswered.
+    /// </summary>
+    private void OnMotionPhotoPlaybackUnavailable(object? sender, EventArgs e)
+    {
+        if (DataContext is TabViewModel tab)
+        {
+            TooltipHelper.ShowTooltipMessage(tab.ParentWindowContext,
+                TranslationManager.Translation.UnexpectedError, true, TimeSpan.FromSeconds(4));
+        }
     }
 
     private void OnMotionPhotoPlaybackStopped(object? sender, EventArgs e)
@@ -463,6 +479,8 @@ public partial class ImageViewer : UserControl, IDisposable, INavigableContent
         MotionPhotoView.PlaybackStarted -= OnMotionPhotoPlaybackStarted;
         MotionPhotoView.PlaybackStopped -= OnMotionPhotoPlaybackStopped;
         MotionPhotoView.FirstFrameShown -= OnMotionPhotoFirstFrameShown;
+        MotionPhotoView.PlaybackUnavailable -= OnMotionPhotoPlaybackUnavailable;
+        SecondaryMotionPhotoView.PlaybackUnavailable -= OnMotionPhotoPlaybackUnavailable;
         MotionPhotoControls.Detach();
         MotionPhotoView.Dispose();
         SecondaryMotionPhotoView.PlaybackStarted -= OnMotionPhotoPlaybackStarted;

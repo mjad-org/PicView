@@ -536,7 +536,10 @@ public static class GetImageModel
         Decode(decoder, coverFile, imageModel, coverMagickImage);
 
         imageModel.FileInfo = livpFile;
-        if (imageModel.ImageType is ImageType.Bitmap)
+        // An .livp is a zip that usually carries both halves, but image-only containers
+        // exist. Only offer playback when the video is really in there, otherwise the badge
+        // offers a clip that can never start.
+        if (imageModel.ImageType is ImageType.Bitmap && MotionPhotoDetector.HasLivpVideoEntry(livpFile))
         {
             imageModel.ImageType = ImageType.MotionPhoto;
             imageModel.MotionPhoto = new MotionPhotoInfo { Source = MotionPhotoSource.LivpContainer };

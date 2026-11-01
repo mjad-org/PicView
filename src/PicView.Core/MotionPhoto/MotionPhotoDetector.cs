@@ -1,6 +1,8 @@
 using System.Buffers;
 using System.Text;
 using PicView.Core.DebugTools;
+using SharpCompress.Archives;
+using SharpCompress.Readers;
 
 namespace PicView.Core.MotionPhoto;
 
@@ -59,7 +61,12 @@ public static class MotionPhotoDetector
             var extension = fileInfo.Extension;
             if (extension.Equals(".livp", StringComparison.OrdinalIgnoreCase))
             {
-                return new MotionPhotoInfo { Source = MotionPhotoSource.LivpContainer };
+                // An .livp is a zip that usually carries both halves, but image-only
+                // containers exist (and are exported that way). Advertising playback for one
+                // of those shows a badge that can never do anything, so require the video.
+                return HasLivpVideoEntry(fileInfo)
+                    ? new MotionPhotoInfo { Source = MotionPhotoSource.LivpContainer }
+                    : null;
             }
             
             if (!IsMotionPhotoExtension(extension))
@@ -291,6 +298,40 @@ public static class MotionPhotoDetector
         {
             ArrayPool<byte>.Shared.Return(buffer);
         }
+    }
+
+    /// <summary>
+    /// Whether a .livp container really holds a video entry. Only the zip central directory is
+    /// read, so this stays cheap enough to run during detection.
+    /// </summary>
+    public static bool HasLivpVideoEntry(FileInfo fileInfo)
+    {
+        try
+        {
+            using var stream = new FileStream(fileInfo.FullName, FileMode.Open, FileAccess.Read,
+                FileShare.ReadWrite, 4096, FileOptions.SequentialScan);
+            using var archive = ArchiveFactory.OpenArchive(stream, new ReaderOptions());
+            foreach (var entry in archive.Entries)
+            {
+                if (entry.IsDirectory || entry.Key is null)
+                {
+                    continue;
+                }
+
+                var extension = Path.GetExtension(entry.Key);
+                if (extension.Equals(".mov", StringComparison.OrdinalIgnoreCase) ||
+                    extension.Equals(".mp4", StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+            }
+        }
+        catch (Exception e)
+        {
+            DebugHelper.LogDebug(nameof(MotionPhotoDetector), nameof(HasLivpVideoEntry), e);
+        }
+
+        return false;
     }
 
     /// <summary>

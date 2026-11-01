@@ -24,6 +24,8 @@
             <Setter Property="IsTabStop" Value="False" />
             <Setter Property="Foreground" Value="{DynamicResource MainTextColor}" />
             <Setter Property="Height" Value="26" />
+            <Setter Property="HorizontalContentAlignment" Value="Center" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
         </Style>
 
         <Style Selector="Button.motionTransport:pointerover">
@@ -31,11 +33,14 @@
             <Setter Property="Foreground" Value="{StaticResource SecondaryTextColor}" />
         </Style>
 
+        <!--  A fixed width keeps the four rates on an even grid; their labels differ in length  -->
         <Style Selector="Button.motionSpeed">
-            <Setter Property="MinWidth" Value="34" />
-            <Setter Property="Padding" Value="4,0" />
+            <Setter Property="Width" Value="42" />
+            <Setter Property="Padding" Value="0" />
             <Setter Property="Opacity" Value="0.65" />
             <Setter Property="FontSize" Value="11" />
+            <Setter Property="HorizontalContentAlignment" Value="Center" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
         </Style>
 
         <Style Selector="Button.motionSpeed.active">

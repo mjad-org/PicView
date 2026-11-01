@@ -52,6 +52,26 @@ public static class MotionPhotoExtractor
     }
 
     /// <summary>
+    /// Whether the video described by <paramref name="info"/> can actually be read.
+    /// Exports and re-saves (cloud albums, messaging apps, editors) routinely keep the XMP
+    /// markers - "MotionPhoto=1", Item:Length - but drop the trailing video, which leaves a
+    /// still that promises a clip nothing can play. Callers use this before advertising
+    /// playback so such photos are shown as ordinary stills.
+    /// </summary>
+    public static async ValueTask<bool> HasPlayableVideoAsync(FileInfo fileInfo, MotionPhotoInfo info,
+        CancellationToken ct = default)
+    {
+        var stream = await ExtractAsync(fileInfo, info, ct).ConfigureAwait(false);
+        if (stream is null)
+        {
+            return false;
+        }
+
+        await stream.DisposeAsync().ConfigureAwait(false);
+        return true;
+    }
+
+    /// <summary>
     /// Extracts the cover image of a .livp container to a temporary file so the regular
     /// image decoding pipeline can process it.
     /// </summary>

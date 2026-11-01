@@ -118,6 +118,9 @@ public static class GetImageModel
 
             Decode(plan.Decoder, fileInfo, imageModel, magickImage);
             CompleteModel(fileInfo, imageModel, magickImage, plan.Animation);
+            // This overload cannot await; the probe only reads the file header, so it is
+            // run synchronously here to keep the model identical to GetImageModelAsync.
+            TryDetectMotionPhotoAsync(fileInfo, magickImage, imageModel, ct).AsTask().GetAwaiter().GetResult();
 
             return imageModel;
         }
@@ -190,6 +193,7 @@ public static class GetImageModel
 
             await DecodeAsync(plan.Decoder, fileInfo, imageModel, magickImage).ConfigureAwait(false);
             CompleteModel(fileInfo, imageModel, magickImage, plan.Animation);
+            await TryDetectMotionPhotoAsync(fileInfo, magickImage, imageModel, ct).ConfigureAwait(false);
 
             return imageModel;
         }
@@ -568,7 +572,6 @@ public static class GetImageModel
                 break;
         }
 
-        TryDetectMotionPhoto(fileInfo, magickImage, imageModel);
     }
 
     internal static bool IsAnimatedGif(FileInfo fileInfo)
@@ -605,12 +608,14 @@ public static class GetImageModel
     }
 
     /// <summary>
-    /// Checks whether a successfully decoded bitmap is actually a motion photo (XMP embedded
-    /// video, Samsung trailer or sidecar file) and upgrades the model accordingly.
-    /// Only the video location metadata is recorded here; the video bytes are extracted
-    /// on demand when playback starts.
+    /// Checks whether a successfully decoded bitmap is actually a playable motion photo (XMP
+    /// embedded video, Samsung trailer or sidecar file) and upgrades the model accordingly.
+    /// Only the video location metadata is recorded here; the video bytes are extracted on
+    /// demand when playback starts. The video itself is probed once, because a photo whose
+    /// live part was stripped still carries the metadata that announces it.
     /// </summary>
-    private static void TryDetectMotionPhoto(FileInfo fileInfo, MagickImage magickImage, ImageModel imageModel)
+    private static async ValueTask TryDetectMotionPhotoAsync(FileInfo fileInfo, MagickImage magickImage,
+        ImageModel imageModel, CancellationToken ct)
     {
         if (imageModel.ImageType is not ImageType.Bitmap)
         {
@@ -633,11 +638,17 @@ public static class GetImageModel
         }
         catch (Exception e)
         {
-            DebugHelper.LogDebug(nameof(GetImageModel), nameof(TryDetectMotionPhoto), e);
+            DebugHelper.LogDebug(nameof(GetImageModel), nameof(TryDetectMotionPhotoAsync), e);
         }
 
         var info = MotionPhotoDetector.TryDetect(fileInfo, xmpPacket);
         if (info is null)
+        {
+            return;
+        }
+
+        // Metadata alone is not enough: offer playback only when the video can be read
+        if (!await MotionPhotoExtractor.HasPlayableVideoAsync(fileInfo, info, ct).ConfigureAwait(false))
         {
             return;
         }

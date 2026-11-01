@@ -110,4 +110,54 @@ public class MotionPhotoUnplayableTests
             MotionPhotoFixtures.DeleteDirectory(directory);
         }
     }
+
+    /// <summary>
+    /// The shape of a stripped motion photo: the JPEG still carries the XMP that announces a
+    /// video ("MotionPhoto=1", Item:Length) but the trailing video was dropped by an export
+    /// or re-save, so the declared offset lands inside the JPEG's own pixel data.
+    /// </summary>
+    [Fact]
+    public async Task MetadataWithoutVideo_IsNotPlayable()
+    {
+        var directory = MotionPhotoFixtures.CreateTempDirectory();
+        try
+        {
+            var file = MotionPhotoFixtures.CreateEmbeddedMotionPhoto(directory, "stripped.jpg",
+                [], MotionPhotoFixtures.NewStandardXmp(500));
+
+            var info = MotionPhotoDetector.TryDetect(file, null);
+            Assert.NotNull(info);
+            Assert.Equal(MotionPhotoSource.EmbeddedXmp, info!.Source);
+
+            Assert.False(await MotionPhotoExtractor.HasPlayableVideoAsync(file, info,
+                TestContext.Current.CancellationToken));
+        }
+        finally
+        {
+            MotionPhotoFixtures.DeleteDirectory(directory);
+        }
+    }
+
+    [Fact]
+    public async Task EmbeddedVideo_IsPlayable()
+    {
+        var directory = MotionPhotoFixtures.CreateTempDirectory();
+        try
+        {
+            var video = await File.ReadAllBytesAsync(MotionPhotoFixtures.SampleVideoPath,
+                TestContext.Current.CancellationToken);
+            var file = MotionPhotoFixtures.CreateEmbeddedMotionPhoto(directory, "with-video.jpg",
+                video, MotionPhotoFixtures.NewStandardXmp(video.Length));
+
+            var info = MotionPhotoDetector.TryDetect(file, null);
+            Assert.NotNull(info);
+
+            Assert.True(await MotionPhotoExtractor.HasPlayableVideoAsync(file, info!,
+                TestContext.Current.CancellationToken));
+        }
+        finally
+        {
+            MotionPhotoFixtures.DeleteDirectory(directory);
+        }
+    }
 }

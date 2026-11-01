@@ -102,6 +102,30 @@ public static class MotionPhotoDetector
     }
 
     /// <summary>
+    /// Like <see cref="TryDetect"/>, but only returns a result when the video it describes can
+    /// actually be read. Exports and re-saves keep the XMP markers ("MotionPhoto=1",
+    /// Item:Length) while dropping the trailing video, which leaves a still that announces a
+    /// clip nothing can play - such files must not be offered as motion photos anywhere.
+    /// </summary>
+    /// <param name="fileInfo">The image file to inspect.</param>
+    /// <param name="xmpPacket">Optional XMP packet text; read from the file when null.</param>
+    /// <param name="fastMode">Passed to <see cref="TryDetect"/>; the video probe is unaffected.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public static async ValueTask<MotionPhotoInfo?> TryDetectPlayableAsync(FileInfo fileInfo,
+        string? xmpPacket = null, bool fastMode = false, CancellationToken ct = default)
+    {
+        var info = TryDetect(fileInfo, xmpPacket, fastMode);
+        if (info is null)
+        {
+            return null;
+        }
+
+        return await MotionPhotoExtractor.HasPlayableVideoAsync(fileInfo, info, ct).ConfigureAwait(false)
+            ? info
+            : null;
+    }
+
+    /// <summary>
     /// Searches the XMP packet text for motion photo metadata.
     /// Supports the new Container:Directory standard (Item:Semantic=MotionPhoto + Item:Length)
     /// and the legacy MicroVideo standard (MicroVideoOffset).

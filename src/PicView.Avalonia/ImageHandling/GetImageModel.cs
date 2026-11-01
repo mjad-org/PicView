@@ -641,14 +641,8 @@ public static class GetImageModel
             DebugHelper.LogDebug(nameof(GetImageModel), nameof(TryDetectMotionPhotoAsync), e);
         }
 
-        var info = MotionPhotoDetector.TryDetect(fileInfo, xmpPacket);
+        var info = await MotionPhotoDetector.TryDetectPlayableAsync(fileInfo, xmpPacket, ct: ct).ConfigureAwait(false);
         if (info is null)
-        {
-            return;
-        }
-
-        // Metadata alone is not enough: offer playback only when the video can be read
-        if (!await MotionPhotoExtractor.HasPlayableVideoAsync(fileInfo, info, ct).ConfigureAwait(false))
         {
             return;
         }

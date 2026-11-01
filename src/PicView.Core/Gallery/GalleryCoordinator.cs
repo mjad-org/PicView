@@ -645,7 +645,7 @@ public class GalleryCoordinator : IDisposable
         var thumbnail = await request.ConfigureAwait(false);
 
         // Off the UI thread now
-        DetectMotionPhoto(item, cancellationToken);
+        await DetectMotionPhotoAsync(item, cancellationToken).ConfigureAwait(false);
         return thumbnail;
     }
 
@@ -668,20 +668,23 @@ public class GalleryCoordinator : IDisposable
     {
         if (ShouldDetectMotionPhoto(item, cancellationToken))
         {
-            _ = Task.Run(() => DetectMotionPhoto(item, cancellationToken), CancellationToken.None);
+            _ = Task.Run(() => DetectMotionPhotoAsync(item, cancellationToken).AsTask(), CancellationToken.None);
         }
     }
 
     // Off the UI thread
-    private static void DetectMotionPhoto(GalleryItemViewModel item, CancellationToken cancellationToken)
+    private static async ValueTask DetectMotionPhotoAsync(GalleryItemViewModel item, CancellationToken cancellationToken)
     {
         if (!ShouldDetectMotionPhoto(item, cancellationToken))
         {
             return;
         }
 
-        item.IsMotionPhoto.Value = MotionPhotoDetector.TryDetect(
-            item.FileInfo!, xmpPacket: null, fastMode: true) is not null;
+        // Playability is part of the decision: a thumbnail must not advertise a clip the
+        // viewer will refuse to open
+        item.IsMotionPhoto.Value = await MotionPhotoDetector
+            .TryDetectPlayableAsync(item.FileInfo!, xmpPacket: null, fastMode: true, ct: cancellationToken)
+            .ConfigureAwait(false) is not null;
         item.IsMotionPhotoChecked = true;
     }
 

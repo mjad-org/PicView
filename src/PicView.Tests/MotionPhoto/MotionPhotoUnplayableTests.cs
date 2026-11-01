@@ -1,3 +1,4 @@
+using System.Text;
 using Avalonia.Controls;
 using Avalonia.Threading;
 using PicView.Avalonia.Views.UC;
@@ -154,6 +155,80 @@ public class MotionPhotoUnplayableTests
 
             Assert.True(await MotionPhotoExtractor.HasPlayableVideoAsync(file, info!,
                 TestContext.Current.CancellationToken));
+        }
+        finally
+        {
+            MotionPhotoFixtures.DeleteDirectory(directory);
+        }
+    }
+
+    /// <summary>Splices an XMP APP1 segment into a real JPEG, so it decodes as an image.</summary>
+    private static byte[] InsertXmp(byte[] jpeg, string xmp)
+    {
+        var header = "http://ns.adobe.com/xap/1.0/\0"u8.ToArray();
+        var packet = Encoding.UTF8.GetBytes(xmp);
+        var segmentLength = 2 + header.Length + packet.Length;
+
+        using var stream = new MemoryStream();
+        stream.Write(jpeg, 0, 2); // SOI stays first
+        stream.WriteByte(0xFF);
+        stream.WriteByte(0xE1);
+        stream.WriteByte((byte)(segmentLength >> 8));
+        stream.WriteByte((byte)segmentLength);
+        stream.Write(header);
+        stream.Write(packet);
+        stream.Write(jpeg, 2, jpeg.Length - 2);
+        return stream.ToArray();
+    }
+
+    /// <summary>
+    /// The decision the viewer makes before it shows a badge: a file whose metadata announces a
+    /// video but whose bytes do not contain one must not be upgraded to a motion photo.
+    /// </summary>
+    [Fact]
+    public async Task StrippedFile_IsNotOfferedAsPlayable()
+    {
+        var directory = MotionPhotoFixtures.CreateTempDirectory();
+        try
+        {
+            var jpeg = InsertXmp(MotionPhotoFixtures.BuildJpegWithXmp(MotionPhotoFixtures.PlainXmp),
+                MotionPhotoFixtures.PlainXmp);
+            var path = Path.Combine(directory, "stripped-real.jpg");
+            await File.WriteAllBytesAsync(path, jpeg, TestContext.Current.CancellationToken);
+
+            // Declares a 500-byte video that is not there
+            Assert.Null(await MotionPhotoDetector.TryDetectPlayableAsync(new FileInfo(path),
+                MotionPhotoFixtures.NewStandardXmp(500), ct: TestContext.Current.CancellationToken));
+        }
+        finally
+        {
+            MotionPhotoFixtures.DeleteDirectory(directory);
+        }
+    }
+
+    [Fact]
+    public async Task FileWithRealVideo_IsOfferedAsPlayable()
+    {
+        var directory = MotionPhotoFixtures.CreateTempDirectory();
+        try
+        {
+            var video = await File.ReadAllBytesAsync(MotionPhotoFixtures.SampleVideoPath,
+                TestContext.Current.CancellationToken);
+            var jpegWithXmp = InsertXmp(MotionPhotoFixtures.BuildJpegWithXmp(MotionPhotoFixtures.PlainXmp),
+                MotionPhotoFixtures.PlainXmp);
+            var path = Path.Combine(directory, "playable.jpg");
+            using (var stream = File.Create(path))
+            {
+                await stream.WriteAsync(jpegWithXmp, TestContext.Current.CancellationToken);
+                await stream.WriteAsync(video, TestContext.Current.CancellationToken);
+            }
+
+            var file = new FileInfo(path);
+            var info = await MotionPhotoDetector.TryDetectPlayableAsync(file,
+                MotionPhotoFixtures.NewStandardXmp(video.Length), ct: TestContext.Current.CancellationToken);
+
+            Assert.NotNull(info);
+            Assert.Equal(MotionPhotoSource.EmbeddedXmp, info!.Source);
         }
         finally
         {

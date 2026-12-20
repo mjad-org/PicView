@@ -12,15 +12,26 @@ namespace PicView.Tests.FileTests;
 /// </summary>
 public class OsxFileHelperTests
 {
+    private static OsxFileHelper.VolumeFileSystem Local(string typeName) =>
+        new(typeName, OsxFileHelper.VolumeFileSystem.LocalMountFlag);
+
+    private static OsxFileHelper.VolumeFileSystem NotLocal(string typeName) => new(typeName, 0);
+
     [Theory]
     [InlineData("smbfs")]
     [InlineData("nfs")]
     [InlineData("afpfs")]
     [InlineData("webdav")]
     [InlineData("ftp")]
-    public void FileSystemSupportsTrash_NetworkVolumes_HaveNoTrash(string fileSystemType)
+    public void VolumeSupportsTrash_NetworkVolumes_HaveNoTrash(string fileSystemType)
     {
-        Assert.False(OsxFileHelper.FileSystemSupportsTrash(fileSystemType));
+        Assert.False(OsxFileHelper.VolumeSupportsTrash(NotLocal(fileSystemType)));
+    }
+
+    [Fact]
+    public void VolumeSupportsTrash_VolumeWithoutTheLocalMountFlag_HasNoTrash()
+    {
+        Assert.False(OsxFileHelper.VolumeSupportsTrash(NotLocal("apfs")));
     }
 
     [Theory]
@@ -28,9 +39,9 @@ public class OsxFileHelperTests
     [InlineData("hfs")]
     [InlineData("exfat")]
     [InlineData("msdos")]
-    public void FileSystemSupportsTrash_LocalVolumes_HaveATrash(string fileSystemType)
+    public void VolumeSupportsTrash_LocalVolumes_HaveATrash(string fileSystemType)
     {
-        Assert.True(OsxFileHelper.FileSystemSupportsTrash(fileSystemType));
+        Assert.True(OsxFileHelper.VolumeSupportsTrash(Local(fileSystemType)));
     }
 
     [Fact]
@@ -41,15 +52,17 @@ public class OsxFileHelperTests
     }
 
     [Fact]
-    public void GetFileSystemTypeName_TempFile_ReadsTheVolumesType()
+    public void GetVolumeFileSystem_TempFile_ReadsTheLocalVolumesType()
     {
         var file = Path.Combine(Path.GetTempPath(), $"picview-fs-{Guid.NewGuid():N}.txt");
         File.WriteAllText(file, string.Empty);
         try
         {
-            var fileSystemType = OsxFileHelper.GetFileSystemTypeName(file);
+            var volume = OsxFileHelper.GetVolumeFileSystem(file);
 
-            Assert.False(string.IsNullOrEmpty(fileSystemType));
+            Assert.NotNull(volume);
+            Assert.False(string.IsNullOrEmpty(volume.Value.TypeName));
+            Assert.True(volume.Value.IsLocal);
             Assert.True(OsxFileHelper.CanMoveToRecycleBin(file));
         }
         finally

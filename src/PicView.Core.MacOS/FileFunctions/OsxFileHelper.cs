@@ -42,6 +42,20 @@ public static partial class OsxFileHelper
         public fixed uint Reserved[7];
     }
 
+    /// <summary>
+    ///     The file system a volume is on, as <c>statfs</c> reports it.
+    /// </summary>
+    internal readonly record struct VolumeFileSystem(string TypeName, uint MountFlags)
+    {
+        /// <summary>
+        ///     The <c>MNT_LOCAL</c> mount flag: set for a volume stored on a local disk, absent on network volumes.
+        /// </summary>
+        public const uint LocalMountFlag = 0x00001000;
+
+        /// <summary>Whether the volume is stored locally rather than mounted over the network.</summary>
+        public bool IsLocal => (MountFlags & LocalMountFlag) != 0;
+    }
+
     [LibraryImport("libSystem.B.dylib", EntryPoint = "statfs", StringMarshalling = StringMarshalling.Utf8)]
     private static partial int StatFs(string path, out FileSystemStats buffer);
 
@@ -55,24 +69,24 @@ public static partial class OsxFileHelper
     }
 
     /// <summary>
-    ///     Whether the file's volume has a trash Finder can move it to. Network volumes usually have none: Finder
-    ///     deletes files on them outright after warning, and the AppleScript that moves a file to the trash fails.
+    ///     Whether the file's volume has a trash Finder can move it to. Network volumes have none: Finder deletes
+    ///     files on them outright after warning, and the AppleScript that moves a file to the trash fails.
     /// </summary>
     public static bool CanMoveToRecycleBin(string filePath) =>
-        GetFileSystemTypeName(filePath) is not { } fileSystemType ||
-        FileSystemSupportsTrash(fileSystemType);
+        GetVolumeFileSystem(filePath) is not { } volume || VolumeSupportsTrash(volume);
 
     /// <summary>
-    ///     Whether a volume of the given file system type can hold a trash.
+    ///     Whether a volume can hold a trash: it has to be a local one, and not a file system type that never has
+    ///     one.
     /// </summary>
-    internal static bool FileSystemSupportsTrash(string fileSystemType) =>
-        !FileSystemsWithoutTrash.Contains(fileSystemType, StringComparer.Ordinal);
+    internal static bool VolumeSupportsTrash(VolumeFileSystem volume) =>
+        volume.IsLocal && !FileSystemsWithoutTrash.Contains(volume.TypeName, StringComparer.Ordinal);
 
     /// <summary>
-    ///     Gets the file system type name of the volume the path is on, as <c>statfs</c> reports it, e.g. <c>apfs</c>.
+    ///     Gets the file system the volume the path is on, e.g. <c>apfs</c>, located or mounted over the network.
     /// </summary>
-    /// <returns>The type name, or <c>null</c> when the path cannot be looked up.</returns>
-    internal static string? GetFileSystemTypeName(string filePath)
+    /// <returns>The volume's file system, or <c>null</c> when the path cannot be looked up.</returns>
+    internal static VolumeFileSystem? GetVolumeFileSystem(string filePath)
     {
         try
         {
@@ -81,11 +95,11 @@ public static partial class OsxFileHelper
                 return null;
             }
 
-            return ReadFileSystemTypeName(ref buffer);
+            return new VolumeFileSystem(ReadFileSystemTypeName(ref buffer), buffer.Flags);
         }
         catch (Exception e)
         {
-            DebugHelper.LogDebug(nameof(OsxFileHelper), nameof(GetFileSystemTypeName), e);
+            DebugHelper.LogDebug(nameof(OsxFileHelper), nameof(GetVolumeFileSystem), e);
             return null;
         }
     }

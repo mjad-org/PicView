@@ -178,11 +178,15 @@ public class App : Application, IPlatformSpecificService
 
     public async Task<bool> DeleteFile(string path, bool recycle)
     {
-        // Without a trash to move the file to (network shares have none) it can only be deleted outright
-        if (recycle && OsxFileHelper.CanMoveToRecycleBin(path))
+        // Network shares have no trash; their files are deleted outright, as Finder does
+        if (recycle && OsxFileHelper.CanMoveToRecycleBin(path) &&
+            await Task.Run(() => OsxFileHelper.MoveFileToRecycleBinAsync(path)).ConfigureAwait(false) &&
+            !File.Exists(path))
         {
-            return await Task.Run(() => OsxFileHelper.MoveFileToRecycleBinAsync(path)).ConfigureAwait(false);
+            return true;
         }
+
+        // No trash to move the file to, or the move failed: delete it outright
         await Task.Run(() => File.Delete(path)).ConfigureAwait(false);
         return !File.Exists(path); 
     }

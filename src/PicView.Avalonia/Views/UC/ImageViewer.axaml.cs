@@ -106,7 +106,7 @@ public partial class ImageViewer : UserControl, IDisposable, INavigableContent
                 DebugHelper.LogError(nameof(ImageViewer), nameof(OnLoaded)))
             .AddTo(ref _disposables);
 
-        // Zoom/pan is locked for the duration of motion photo playback
+        // Zoom and pan stay available during motion photo playback, like a still image
         MotionPhotoView.PlaybackStarted += OnMotionPhotoPlaybackStarted;
         MotionPhotoView.PlaybackStopped += OnMotionPhotoPlaybackStopped;
         MotionPhotoView.FirstFrameShown += OnMotionPhotoFirstFrameShown;
@@ -119,8 +119,6 @@ public partial class ImageViewer : UserControl, IDisposable, INavigableContent
 
     private void OnMotionPhotoPlaybackStarted(object? sender, EventArgs e)
     {
-        ZoomPanControl.IsEnabled = false;
-
         // Only one clip plays at a time
         if (ReferenceEquals(sender, MotionPhotoView))
         {
@@ -162,7 +160,6 @@ public partial class ImageViewer : UserControl, IDisposable, INavigableContent
             SecondaryImage.Opacity = 1;
         }
 
-        ZoomPanControl.IsEnabled = !MotionPhotoView.IsPlaying && !SecondaryMotionPhotoView.IsPlaying;
         MotionPhotoControls.Detach();
     }
 

@@ -178,7 +178,8 @@ public class App : Application, IPlatformSpecificService
 
     public async Task<bool> DeleteFile(string path, bool recycle)
     {
-        if (recycle)
+        // Without a trash to move the file to (network shares have none) it can only be deleted outright
+        if (recycle && OsxFileHelper.CanMoveToRecycleBin(path))
         {
             return await Task.Run(() => OsxFileHelper.MoveFileToRecycleBinAsync(path)).ConfigureAwait(false);
         }
@@ -186,7 +187,7 @@ public class App : Application, IPlatformSpecificService
         return !File.Exists(path); 
     }
 
-    public bool CanMoveToRecycleBin(string path) => true;
+    public bool CanMoveToRecycleBin(string path) => OsxFileHelper.CanMoveToRecycleBin(path);
 
     public byte[]? GetShellThumbnail(string path, int width, int height, out int pixelWidth, out int pixelHeight)
     {

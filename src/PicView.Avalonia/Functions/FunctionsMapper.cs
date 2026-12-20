@@ -423,7 +423,8 @@ public class FunctionsMapper : IActionRunner
 
     private ValueTask ToggleMotionPhotoControls()
     {
-        if (_vm.WindowTabs.ActiveTab.CurrentValue.CurrentView.Value is ImageViewer viewer)
+        // CurrentView is the NavigableView: the viewer sits in its slot
+        if (_vm.WindowTabs.ActiveTab.CurrentValue.CurrentView.Value is NavigableView { Viewer: ImageViewer viewer })
         {
             viewer.ToggleMotionPhotoControls();
         }

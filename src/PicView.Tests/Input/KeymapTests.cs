@@ -345,6 +345,43 @@ public class KeymapTests
         Assert.Same(keymap, keymap.WithAnimationKeybinds(keymap));
     }
 
+    private const string DefaultsWithMotionPhoto = """
+                                                 {
+                                                   "Alt+T": "ToggleMotionPhotoControls"
+                                                 }
+                                                 """;
+
+    private static Keymap WithMotionPhoto(string userJson) =>
+        Keymap.FromJson(userJson, DefaultsWithMotionPhoto)
+            .WithMotionPhotoKeybinds(Keymap.FromJson(null, DefaultsWithMotionPhoto));
+
+    [Fact]
+    public void WithMotionPhotoKeybinds_FileFromBefore_GainsTheDefaultShortcut()
+    {
+        var keymap = WithMotionPhoto("""{ "Right": "Next" }""");
+
+        Assert.Equal(KeymapResolution.Action("ToggleMotionPhotoControls"),
+            keymap.Resolve(new Keybind(Key.T, KeyModifiers.Alt)));
+        Assert.Equal(KeymapResolution.Action("Next"), keymap.Resolve(new Keybind(Key.Right)));
+    }
+
+    [Fact]
+    public void WithMotionPhotoKeybinds_KeybindAlreadyBound_KeepsItsAction()
+    {
+        var keymap = WithMotionPhoto("""{ "Alt+T": "SetTopMost" }""");
+
+        Assert.Equal(KeymapResolution.Action("SetTopMost"),
+            keymap.Resolve(new Keybind(Key.T, KeyModifiers.Alt)));
+    }
+
+    [Fact]
+    public void WithMotionPhotoKeybinds_NothingToAdd_ReturnsSameKeymap()
+    {
+        var keymap = Keymap.FromJson(null, DefaultsWithMotionPhoto);
+
+        Assert.Same(keymap, keymap.WithMotionPhotoKeybinds(keymap));
+    }
+
     private static Keymap Migrated(string userJson) =>
         Keymap.FromJson(userJson, DefaultsWithArrows)
             .WithContextualNavigation(Keymap.FromJson(null, DefaultsWithArrows));

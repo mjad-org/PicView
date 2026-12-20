@@ -25,6 +25,11 @@ public static class Keymaps
     /// </summary>
     private const double AnimationKeybindsVersion = 3.3;
 
+    /// <summary>
+    /// The settings version that added the motion photo controls shortcut.
+    /// </summary>
+    private const double MotionPhotoKeybindsVersion = 3.4;
+
     private static Keymap _current = Keymap.Empty;
 
     /// <summary>
@@ -59,6 +64,12 @@ public static class Keymaps
         {
             // Keybindings files from before animated images could be stepped and sped up gain the default Keybinds
             keymap = keymap.WithAnimationKeybinds(Defaults(platform));
+        }
+
+        if (bytes is not null && LoadedSettingsVersion < MotionPhotoKeybindsVersion)
+        {
+            // Keybindings files from before motion photo playback gain the default shortcut
+            keymap = keymap.WithMotionPhotoKeybinds(Defaults(platform));
         }
 
         Replace(keymap);

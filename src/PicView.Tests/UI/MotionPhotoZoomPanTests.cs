@@ -4,19 +4,24 @@ using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
+using PicView.Avalonia.Functions;
 using PicView.Avalonia.Views.UC;
 using PicView.Core.ImageDecoding;
+using PicView.Core.Keybindings;
 using PicView.Core.Localization;
 using PicView.Core.Models;
 using PicView.Core.MotionPhoto;
+using PicView.Core.ViewModels;
 using PicView.Tests.MotionPhoto;
+using PicView.Tests.WindowBehavior;
 using static PicView.Tests.UI.TabViewsHarness;
 
 namespace PicView.Tests.UI;
 
 /// <summary>
 /// A playing motion photo stays zoomable and pannable like a still: the clip's video overlay must
-/// not take the pointer away from the zoom/pan control.
+/// not take the pointer away from the zoom/pan control. And its transport bar answers the
+/// ToggleMotionPhotoControls Action, which comes through the tab's NavigableView.
 /// </summary>
 [Collection("Sequential")]
 public class MotionPhotoZoomPanTests
@@ -30,13 +35,45 @@ public class MotionPhotoZoomPanTests
     [AvaloniaFact]
     public void WhileAPhotoPlays_ZoomPanControlStaysEnabled()
     {
+        WithPlayingMotionPhoto((_, _, viewer) =>
+        {
+            // Pointer panning is delivered through the zoom/pan control's own input handlers,
+            // which a disabled control never receives. It must stay enabled while the clip plays.
+            Assert.True(viewer.ZoomPanControl.IsEnabled,
+                "zoom/pan control is disabled while the motion photo plays");
+        });
+    }
+
+    [AvaloniaFact]
+    public void ToggleMotionPhotoControlsAction_ReachesTheViewer_AndTogglesTheBar()
+    {
+        WithPlayingMotionPhoto((window, vm, viewer) =>
+        {
+            Assert.False(viewer.MotionPhotoControls.IsHidden);
+
+            // The tab's CurrentView is the NavigableView, with the viewer in its slot
+            var actions = new FunctionsMapper(vm, window);
+
+            actions.Run(Actions.ToggleMotionPhotoControls).GetAwaiter().GetResult();
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(viewer.MotionPhotoControls.IsHidden);
+
+            actions.Run(Actions.ToggleMotionPhotoControls).GetAwaiter().GetResult();
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(viewer.MotionPhotoControls.IsHidden);
+        });
+    }
+
+    /// <summary>Shows a motion photo in a window, as the app does, and starts its clip.</summary>
+    private static void WithPlayingMotionPhoto(Action<TestMainWindow, MainWindowViewModel, ImageViewer> test)
+    {
         MotionPhotoFixtures.SkipUnlessNativeAvailable();
         if (!File.Exists(MotionPhotoFixtures.SampleVideoPath))
         {
             Assert.Skip("sample video missing");
         }
 
-        WithWindow((window, _, tab) =>
+        WithWindow((window, vm, tab) =>
         {
             var directory = MotionPhotoFixtures.CreateTempDirectory();
             try
@@ -72,6 +109,9 @@ public class MotionPhotoZoomPanTests
                 Settle(window);
                 Assert.True(viewer.MotionPhotoView.IsMotionPhotoActive, "motion photo overlay is not active");
 
+                // The sample is 0.37 s long: loop it so it does not finish (and take the bar with it) mid-test
+                viewer.MotionPhotoView.IsLoopEnabled = true;
+
                 // Start the clip if autoplay did not already
                 if (!viewer.MotionPhotoView.IsPlaying)
                 {
@@ -81,10 +121,7 @@ public class MotionPhotoZoomPanTests
                 WaitUntil(() => viewer.MotionPhotoView.IsPlaying);
                 Assert.True(viewer.MotionPhotoView.IsPlaying, "playback never started");
 
-                // Pointer panning is delivered through the zoom/pan control's own input handlers,
-                // which a disabled control never receives. It must stay enabled while the clip plays.
-                Assert.True(viewer.ZoomPanControl.IsEnabled,
-                    "zoom/pan control is disabled while the motion photo plays");
+                test(window, vm, viewer);
             }
             finally
             {

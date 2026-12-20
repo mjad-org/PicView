@@ -377,6 +377,29 @@ public sealed class Keymap : IEquatable<Keymap>
     }
 
     /// <summary>
+    /// Migrates a keymap from before the motion photo controls shortcut: its default Keybind in
+    /// <paramref name="defaults"/> is added where this keymap leaves that Keybind free. A Keybind the user gave
+    /// another Action keeps it.
+    /// </summary>
+    /// <returns>This keymap when nothing needs adding.</returns>
+    public Keymap WithMotionPhotoKeybinds(Keymap defaults)
+    {
+        Dictionary<Keybind, string>? actions = null;
+        foreach (var keybind in defaults.KeybindsFor(Actions.ToggleMotionPhotoControls))
+        {
+            if (_actions.ContainsKey(keybind))
+            {
+                continue;
+            }
+
+            actions ??= new Dictionary<Keybind, string>(_actions);
+            actions[keybind] = Actions.ToggleMotionPhotoControls;
+        }
+
+        return actions is null ? this : new Keymap(actions.ToFrozenDictionary(), _contextual);
+    }
+
+    /// <summary>
     /// Whether binding the arrow Contextual Action <paramref name="contextualAction"/> to <paramref name="keybind"/>
     /// leaves the key doing what it did: the ordinary layer binds it to nothing, or to the Action the arrow falls
     /// through to. Other Contextual Actions always do.

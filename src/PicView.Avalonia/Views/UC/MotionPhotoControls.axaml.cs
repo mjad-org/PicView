@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Globalization;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 
@@ -34,10 +35,20 @@ public partial class MotionPhotoControls : UserControl
     /// <summary>How close the reported position must come to a seek target to release the slider.</summary>
     private const double ScrubToleranceSeconds = 0.15;
 
+    /// <summary>
+    /// How long the bar stays up after the last pointer movement or interaction, before it
+    /// fades out of the way. Internal so tests can shorten it.
+    /// </summary>
+    internal TimeSpan IdleTimeout { get; set; } = TimeSpan.FromSeconds(10);
+
     private readonly DispatcherTimer _pollTimer = new() { Interval = PollInterval };
     private readonly DispatcherTimer _scrubTimer = new() { Interval = ScrubDelay };
     private readonly List<Button> _speedButtons = [];
     private MotionPhotoView? _view;
+    private Control? _trackingArea;
+    private long _lastActivityAt;
+    private bool _isHidden;
+    private bool _isHiddenByUser;
     private double _draggedSeconds;
     private long _scrubRequestedAt;
     private bool _isDragging;
@@ -54,6 +65,7 @@ public partial class MotionPhotoControls : UserControl
         _scrubTimer.Tick += OnScrubSettled;
         PlayPauseButton.Click += OnPlayPauseClicked;
         LoopButton.Click += OnLoopClicked;
+        HideButton.Click += OnHideClicked;
         foreach (var button in _speedButtons)
         {
             button.Click += OnSpeedClicked;
@@ -64,8 +76,10 @@ public partial class MotionPhotoControls : UserControl
 
     /// <summary>
     /// Binds the bar to <paramref name="view"/> and shows it. Passing null hides the bar.
+    /// Pointer movement in <paramref name="trackingArea"/> (the viewer) brings the bar back
+    /// when it has faded out, and restarts its idle countdown.
     /// </summary>
-    public void Attach(MotionPhotoView? view)
+    public void Attach(MotionPhotoView? view, Control? trackingArea = null)
     {
         if (ReferenceEquals(view, _view))
         {
@@ -74,6 +88,7 @@ public partial class MotionPhotoControls : UserControl
                 IsVisible = true;
                 _pollTimer.Start();
                 Refresh();
+                ShowBar();
             }
 
             return;
@@ -87,9 +102,11 @@ public partial class MotionPhotoControls : UserControl
 
         _view = view;
         view.PlaybackStateChanged += OnPlaybackStateChanged;
+        TrackPointer(trackingArea);
         IsVisible = true;
         _pollTimer.Start();
         Refresh();
+        ShowBar();
     }
 
     /// <summary>Unbinds the bar and hides it.</summary>
@@ -104,7 +121,101 @@ public partial class MotionPhotoControls : UserControl
         _pollTimer.Stop();
         _scrubTimer.Stop();
         _isDragging = false;
+        TrackPointer(null);
+        _isHidden = false;
+        _isHiddenByUser = false;
+        IsHitTestVisible = true;
         IsVisible = false;
+    }
+
+    /// <summary>Whether the bar is faded out, by the idle timeout or by an explicit hide.</summary>
+    public bool IsHidden => _isHidden;
+
+    /// <summary>
+    /// Moves the last activity <paramref name="age"/> into the past, so a test reaches the
+    /// idle timeout without waiting for it.
+    /// </summary>
+    internal void BackdateActivity(TimeSpan age) =>
+        _lastActivityAt -= (long)(age.TotalSeconds * Stopwatch.Frequency);
+
+    /// <summary>
+    /// Hides the bar outright when it is showing - it then stays hidden, whatever the pointer
+    /// does - and brings it back when it is hidden, whether by idle time or by that hide.
+    /// The bar's hide button and the toggle shortcut both run this.
+    /// </summary>
+    public void Toggle()
+    {
+        if (_view is null)
+        {
+            return;
+        }
+
+        if (_isHidden)
+        {
+            ShowBar();
+            return;
+        }
+
+        _isHiddenByUser = true;
+        SetHidden(true);
+    }
+
+    /// <summary>Shows the bar (fading it in), clears an explicit hide and restarts the countdown.</summary>
+    private void ShowBar()
+    {
+        _isHiddenByUser = false;
+        _lastActivityAt = Stopwatch.GetTimestamp();
+        SetHidden(false);
+    }
+
+    private void SetHidden(bool hidden)
+    {
+        _isHidden = hidden;
+        // A faded bar must not swallow presses meant for the image below it
+        IsHitTestVisible = !hidden;
+        Opacity = hidden ? 0 : 1;
+    }
+
+    private void TrackPointer(Control? area)
+    {
+        if (_trackingArea is not null)
+        {
+            _trackingArea.RemoveHandler(InputElement.PointerMovedEvent, OnAreaPointerMoved);
+            _trackingArea.RemoveHandler(InputElement.PointerPressedEvent, OnAreaPointerPressed);
+        }
+
+        _trackingArea = area;
+        if (area is null)
+        {
+            return;
+        }
+
+        area.AddHandler(InputElement.PointerMovedEvent, OnAreaPointerMoved,
+            RoutingStrategies.Tunnel, handledEventsToo: true);
+        area.AddHandler(InputElement.PointerPressedEvent, OnAreaPointerPressed,
+            RoutingStrategies.Tunnel, handledEventsToo: true);
+    }
+
+    private void OnAreaPointerMoved(object? sender, PointerEventArgs e) => OnPointerActivity();
+
+    private void OnAreaPointerPressed(object? sender, PointerPressedEventArgs e) => OnPointerActivity();
+
+    /// <summary>
+    /// Pointer movement or a press over the viewer counts as interaction: the bar comes back
+    /// when it had faded, and its idle countdown restarts. An explicit hide outranks it.
+    /// </summary>
+    private void OnPointerActivity()
+    {
+        if (_isHiddenByUser)
+        {
+            return;
+        }
+
+        _lastActivityAt = Stopwatch.GetTimestamp();
+        if (_isHidden)
+        {
+            SetHidden(false);
+        }
     }
 
     /// <summary>Re-reads everything the bar displays from the attached view.</summary>
@@ -165,7 +276,35 @@ public partial class MotionPhotoControls : UserControl
         _updatingSlider = false;
     }
 
-    private void OnPollTick(object? sender, EventArgs e) => Refresh();
+    private void OnPollTick(object? sender, EventArgs e)
+    {
+        Refresh();
+        FadeOutIfIdle();
+    }
+
+    /// <summary>
+    /// Fades the bar out once nothing has moved the pointer or touched it for
+    /// <see cref="IdleTimeout"/>. Runs on the poll tick; internal so tests can drive it too.
+    /// </summary>
+    internal void FadeOutIfIdle()
+    {
+        if (_view is null || _isHidden)
+        {
+            return;
+        }
+
+        // Hovering the bar or dragging the scrubber is interaction: keep it up
+        if (_isDragging || IsPointerOver)
+        {
+            _lastActivityAt = Stopwatch.GetTimestamp();
+            return;
+        }
+
+        if (Stopwatch.GetElapsedTime(_lastActivityAt) >= IdleTimeout)
+        {
+            SetHidden(true);
+        }
+    }
 
     private void OnPlaybackStateChanged(object? sender, EventArgs e) => Refresh();
 
@@ -186,6 +325,8 @@ public partial class MotionPhotoControls : UserControl
         view.IsLoopEnabled = !view.IsLoopEnabled;
         UpdateLoopButton(view.IsLoopEnabled);
     }
+
+    private void OnHideClicked(object? sender, RoutedEventArgs e) => Toggle();
 
     private void OnSpeedClicked(object? sender, RoutedEventArgs e)
     {

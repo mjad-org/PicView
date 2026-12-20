@@ -71,6 +71,7 @@ public static class Actions
     public const string OpenCloseDockedGallery = nameof(OpenCloseDockedGallery);
     public const string ToggleBottomToolbar = nameof(ToggleBottomToolbar);
     public const string ToggleHoverBar = nameof(ToggleHoverBar);
+    public const string ToggleMotionPhotoControls = nameof(ToggleMotionPhotoControls);
     public const string ToggleConstrainBackgroundColor = nameof(ToggleConstrainBackgroundColor);
 
     // File management

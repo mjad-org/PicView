@@ -2,6 +2,8 @@
     x:Class="PicView.Avalonia.Views.UC.MotionPhotoControls"
     xmlns="https://github.com/avaloniaui"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:vm="clr-namespace:PicView.Core.ViewModels;assembly=PicView.Core"
+    x:DataType="vm:TabViewModel"
     IsVisible="False">
 
     <!--
@@ -9,6 +11,12 @@
         speed and a repeat toggle. Lives outside the transformed image container (like the
         motion photo badge), so it stays upright while the image is rotated or zoomed.
     -->
+    <UserControl.Transitions>
+        <Transitions>
+            <DoubleTransition Property="Opacity" Duration="0:0:0.35" />
+        </Transitions>
+    </UserControl.Transitions>
+
     <UserControl.Resources>
         <StreamGeometry x:Key="MotionPlayGeometry">M8,5 L19,12 L8,19 Z</StreamGeometry>
         <StreamGeometry x:Key="MotionPauseGeometry">M7,5 H10 V19 H7 Z M13.5,5 H16.5 V19 H13.5 Z</StreamGeometry>
@@ -52,6 +60,12 @@
 
         <Style Selector="Button.motionLoop">
             <Setter Property="Width" Value="30" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="Opacity" Value="0.6" />
+        </Style>
+
+        <Style Selector="Button.motionHide">
+            <Setter Property="Width" Value="26" />
             <Setter Property="Padding" Value="0" />
             <Setter Property="Opacity" Value="0.6" />
         </Style>
@@ -166,6 +180,25 @@
                     HorizontalAlignment="Center"
                     VerticalAlignment="Center"
                     Source="{StaticResource RepeatImage}" />
+            </Button>
+
+            <Rectangle
+                Width="1"
+                Height="16"
+                VerticalAlignment="Center"
+                Fill="{DynamicResource HoverBarBorderColor}" />
+
+            <!--  Hides the bar until the toggle shortcut is pressed again  -->
+            <Button
+                x:Name="HideButton"
+                Classes="motionTransport motionHide"
+                ToolTip.Tip="{CompiledBinding ParentWindowContext.Translation.ToggleMotionPhotoControls.Value}">
+                <Image
+                    Width="14"
+                    Height="14"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Center"
+                    Source="{StaticResource ChevronDownImage}" />
             </Button>
         </StackPanel>
     </Border>

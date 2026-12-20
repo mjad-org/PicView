@@ -60,6 +60,7 @@ public static class MacOsKeybindings
                                                 "Cmd+V": "Paste",
                                                 "Cmd+P": "Print",
                                                 "Alt+Z": "ToggleInterface",
+                                                "Alt+T": "ToggleMotionPhotoControls",
                                                 "Cmd+Delete": "DeleteFile",
                                                 "Cmd+Shift+Delete": "DeleteFilePermanently",
                                                 "Back": "DeleteFile",

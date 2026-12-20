@@ -1,5 +1,10 @@
+using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Layout;
+using Avalonia.Media;
 using Avalonia.Threading;
 using PicView.Avalonia.MotionPhoto;
 using PicView.Avalonia.Views.UC;
@@ -370,6 +375,115 @@ public class MotionPhotoControlsTests
         Find<Slider>(controls, "PositionSlider").Value = 3;
 
         Assert.Equal(0, view.Position);
+    }
+
+    /// <summary>Hosts a bar that tracks pointer activity over a tracking area, as the viewer does.</summary>
+    private static (MotionPhotoControls Controls, Border Area) ShowTrackedBar()
+    {
+        var view = new MotionPhotoView();
+        var controls = new MotionPhotoControls();
+        // Laid out like the viewer's copy, so it does not cover the tracking area
+        controls.HorizontalAlignment = HorizontalAlignment.Center;
+        controls.VerticalAlignment = VerticalAlignment.Bottom;
+        var area = new Border { Background = Brushes.Transparent };
+        var window = new Window { Content = new Panel { Children = { view, controls, area } } };
+        window.Show();
+        controls.Attach(view, area);
+        return (controls, area);
+    }
+
+    private static void MovePointerOver(Control area)
+    {
+        var window = (Window)TopLevel.GetTopLevel(area)!;
+        window.MouseMove(new Point(10, 10));
+        Dispatcher.UIThread.RunJobs();
+    }
+
+    [AvaloniaFact]
+    public void IdleTimeout_FadesTheBarOut_AndPointerMovementBringsItBack()
+    {
+        var (controls, area) = ShowTrackedBar();
+
+        Assert.False(controls.IsHidden);
+
+        // The poll timer that runs this in the app does not tick under the headless dispatcher,
+        // so time is moved on and the check driven here
+        controls.BackdateActivity(TimeSpan.FromSeconds(11));
+        controls.FadeOutIfIdle();
+
+        Assert.True(controls.IsHidden);
+        Assert.False(controls.IsHitTestVisible);
+
+        MovePointerOver(area);
+
+        Assert.False(controls.IsHidden);
+        Assert.True(controls.IsHitTestVisible);
+    }
+
+    [AvaloniaFact]
+    public void IdleTimeout_IsResetByPointerMovement()
+    {
+        var (controls, area) = ShowTrackedBar();
+
+        controls.BackdateActivity(TimeSpan.FromSeconds(11));
+        MovePointerOver(area); // restarts the countdown
+        controls.FadeOutIfIdle();
+
+        Assert.False(controls.IsHidden);
+
+        controls.BackdateActivity(TimeSpan.FromSeconds(11));
+        controls.FadeOutIfIdle();
+
+        Assert.True(controls.IsHidden);
+    }
+
+    [AvaloniaFact]
+    public void HideButton_HidesTheBar_AndAnExplicitHideOutranksPointerMovement()
+    {
+        var (controls, area) = ShowTrackedBar();
+        var hide = Find<Button>(controls, "HideButton");
+
+        Click(hide);
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.True(controls.IsHidden);
+        Assert.False(controls.IsHitTestVisible);
+
+        MovePointerOver(area);
+
+        Assert.True(controls.IsHidden);
+
+        controls.Toggle();
+
+        Assert.False(controls.IsHidden);
+        Assert.True(controls.IsHitTestVisible);
+    }
+
+    [AvaloniaFact]
+    public void Toggle_HidesTheBarOutright_WhenItIsShowing()
+    {
+        var (controls, _) = ShowTrackedBar();
+
+        controls.Toggle();
+
+        Assert.True(controls.IsHidden);
+        Assert.False(controls.IsHitTestVisible);
+    }
+
+    [AvaloniaFact]
+    public void AttachingAShownClip_AfterAnExplicitHide_ShowsTheBarAgain()
+    {
+        var (controls, area) = ShowTrackedBar();
+
+        controls.Toggle();
+        Assert.True(controls.IsHidden);
+
+        controls.Detach();
+        controls.Attach(new MotionPhotoView(), area);
+
+        Assert.True(controls.IsVisible);
+        Assert.False(controls.IsHidden);
+        Assert.True(controls.IsHitTestVisible);
     }
 }
 /// <summary>

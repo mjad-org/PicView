@@ -413,6 +413,7 @@ public class TranslationViewModel
         ToggleFullscreen.Value = t.ToggleFullscreen;
         ToggleGalleryDisplayMode.Value = t.ToggleGalleryDisplayMode;
         ToggleLooping.Value = t.ToggleLooping;
+        ToggleMotionPhotoControls.Value = t.ToggleMotionPhotoControls;
         ToggleScroll.Value = t.ToggleScroll;
         ToggleTaskbarProgress.Value = t.ToggleTaskbarProgress;
         Tonal.Value = t.Tonal;
@@ -852,6 +853,7 @@ public class TranslationViewModel
     public BindableReactiveProperty<string?> ToggleFullscreen { get; } = new();
     public BindableReactiveProperty<string?> ToggleGalleryDisplayMode { get; } = new();
     public BindableReactiveProperty<string?> ToggleLooping { get; } = new();
+    public BindableReactiveProperty<string?> ToggleMotionPhotoControls { get; } = new();
     public BindableReactiveProperty<string?> ToggleScroll { get; } = new();
     public BindableReactiveProperty<string?> ToggleTaskbarProgress { get; } = new();
     public BindableReactiveProperty<string?> Tonal { get; } = new();

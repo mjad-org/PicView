@@ -14,6 +14,7 @@ using PicView.Avalonia.Printing;
 using PicView.Avalonia.SettingsManagement;
 using PicView.Avalonia.StartUp;
 using PicView.Avalonia.UI;
+using PicView.Avalonia.Views.UC;
 using PicView.Avalonia.WindowBehavior;
 using PicView.Core.Config;
 using PicView.Core.DebugTools;
@@ -130,6 +131,7 @@ public class FunctionsMapper : IActionRunner
             Actions.ToggleScroll => ToggleScroll,
             Actions.ToggleLooping => ToggleLooping,
             Actions.ToggleGallery => ToggleGallery,
+            Actions.ToggleMotionPhotoControls => ToggleMotionPhotoControls,
 
             // Scale Window
             Actions.AutoFitWindow => AutoFitWindow,
@@ -416,6 +418,16 @@ public class FunctionsMapper : IActionRunner
     private ValueTask ToggleGallery()
     {
         _vm.WindowTabs.ActiveTab.CurrentValue.Gallery.Switcher.ToggleExpanded();
+        return ValueTask.CompletedTask;
+    }
+
+    private ValueTask ToggleMotionPhotoControls()
+    {
+        if (_vm.WindowTabs.ActiveTab.CurrentValue.CurrentView.Value is ImageViewer viewer)
+        {
+            viewer.ToggleMotionPhotoControls();
+        }
+
         return ValueTask.CompletedTask;
     }
 

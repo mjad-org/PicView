@@ -131,7 +131,7 @@ public partial class ImageViewer : UserControl, IDisposable, INavigableContent
 
         // The transport bar follows whichever clip is playing; attaching after the other
         // clip was stopped means its stop event cannot hide the bar that just appeared.
-        MotionPhotoControls.Attach(sender as MotionPhotoView);
+        MotionPhotoControls.Attach(sender as MotionPhotoView, this);
     }
 
     /// <summary>
@@ -258,6 +258,12 @@ public partial class ImageViewer : UserControl, IDisposable, INavigableContent
 
     /// <summary>Stops motion photo playback. Returns true when playback was active.</summary>
     public bool StopMotionPhotoIfPlaying() => MotionPhotoView.StopIfPlaying() | SecondaryMotionPhotoView.StopIfPlaying();
+
+    /// <summary>
+    /// Hides the motion photo transport bar when it is showing, and brings it back when it is
+    /// hidden (faded by idle time, or hidden outright by this or by the bar's hide button).
+    /// </summary>
+    public void ToggleMotionPhotoControls() => MotionPhotoControls.Toggle();
 
     /// <summary>Starts, pauses or resumes motion photo playback.</summary>
     public void ToggleMotionPhotoPlayPause()

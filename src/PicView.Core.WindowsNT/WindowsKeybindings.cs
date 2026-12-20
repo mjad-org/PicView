@@ -39,6 +39,7 @@ public static class WindowsKeybindings
                                                "K": "KeybindingsWindow",
                                                "L": "ToggleLooping",
                                                "Alt+Z": "ToggleInterface",
+                                               "Alt+T": "ToggleMotionPhotoControls",
                                                "X": "ToggleScroll",
                                                "Scroll": "ToggleScroll",
                                                "C": "Crop",

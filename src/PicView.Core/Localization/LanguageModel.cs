@@ -515,6 +515,7 @@ public class LanguageModel
     public string? ToggleFullscreen { get; set; }
     public string? ToggleGalleryDisplayMode { get; set; }
     public string? ToggleLooping { get; set; }
+    public string? ToggleMotionPhotoControls { get; set; }
     public string? ToggleScroll { get; set; }
     public string? ToggleTaskbarProgress { get; set; }
     public string? Tonal { get; set; }
